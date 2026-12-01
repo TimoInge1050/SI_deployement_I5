@@ -18,6 +18,7 @@ const variableRows = document.querySelector("#new-variable-rows");
 const saveAutomateButton = document.querySelector("#save-automate");
 let variableRowId = 0;
 
+// Échappe le texte avant son insertion dans le HTML des cartes.
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -28,6 +29,7 @@ function escapeHtml(value) {
   })[character]);
 }
 
+// Affiche une erreur de chargement et vide la liste des automates.
 function showError(error) {
   message.textContent = error.message;
   message.className = "alert alert-danger";
@@ -35,12 +37,14 @@ function showError(error) {
   automatesList.innerHTML = "";
 }
 
+// Affiche un message d’information ou d’erreur sur la page.
 function showPageMessage(text, kind = "success") {
   message.textContent = text;
   message.className = `alert alert-${kind}`;
   message.hidden = false;
 }
 
+// Associe un état de connexion à son style et à son libellé.
 function connectionBadge(connection) {
   const states = {
     connected: ["text-bg-success", "Connecté"],
@@ -51,6 +55,7 @@ function connectionBadge(connection) {
   return states[connection] ?? states.unknown;
 }
 
+// Actualise les badges de connexion avec les derniers états reçus du serveur.
 async function refreshAutomateStatuses() {
   try {
     const automates = await getAutomates();
@@ -70,6 +75,7 @@ async function refreshAutomateStatuses() {
   }
 }
 
+// Actualise l’indicateur de disponibilité du backend.
 function refreshbackendStatus() {
   const statusElement = document.querySelector("#backend-status");
   const dotElement = document.querySelector(".status-dot");
@@ -85,6 +91,7 @@ function refreshbackendStatus() {
     });
 }
 
+// Réinitialise le formulaire après sa fermeture.
 function resetAutomateForm() {
   automateForm.reset();
   variableRows.replaceChildren();
@@ -94,6 +101,7 @@ function resetAutomateForm() {
   saveAutomateButton.textContent = "Enregistrer l’API";
 }
 
+// Ajoute au formulaire une ligne de configuration de variable.
 function addVariableRow() {
   const rowId = ++variableRowId;
   const row = document.createElement("div");
@@ -139,6 +147,7 @@ function addVariableRow() {
   variableRows.append(row);
 }
 
+// Récupère les valeurs des variables saisies dans le formulaire.
 function readNewVariables() {
   return [...variableRows.querySelectorAll(".new-variable-row")].map((row) => {
     const value = (name) => row.querySelector(`[data-field="${name}"]`).value;
@@ -153,11 +162,13 @@ function readNewVariables() {
   });
 }
 
+// Affiche une erreur de validation ou d’enregistrement du formulaire.
 function showAutomateFormError(text) {
   automateFormMessage.textContent = text;
   automateFormMessage.hidden = false;
 }
 
+// Enregistre un automate et les variables saisies avec lui.
 async function submitAutomateForm(event) {
   event.preventDefault();
   if (!automateForm.reportValidity()) {
@@ -215,6 +226,7 @@ async function submitAutomateForm(event) {
   );
 }
 
+// Charge et affiche les automates accessibles à l’opérateur courant.
 async function loadAutomates() {
   try {
     const automates = await getAutomates();
@@ -260,6 +272,7 @@ async function loadAutomates() {
   }
 }
 
+// Traite la demande de suppression d’un automate depuis sa carte.
 automatesList.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-delete-automate]");
   if (!button) {

@@ -4,6 +4,7 @@ const { requireAdmin } = require("../services/operator-access");
 
 const router = express.Router();
 
+// Convertit un identifiant d’URL en entier positif, sinon retourne null.
 function parseId(value) {
   if (typeof value !== "string" || !/^\d+$/.test(value)) {
     return null;
@@ -12,6 +13,7 @@ function parseId(value) {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+// Vérifie et normalise les informations envoyées pour créer un opérateur.
 function validateOperator(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { error: "Le corps de la requête doit être un objet JSON" };
@@ -33,6 +35,7 @@ function validateOperator(body) {
   return { values: { nom: body.nom.trim(), prenom: body.prenom.trim(), admin: body.admin ?? false } };
 }
 
+// GET /api/operateurs : renvoie la liste des opérateurs.
 router.get("/", async (_req, res) => {
   try {
     const operators = await pool.query(
@@ -47,6 +50,7 @@ router.get("/", async (_req, res) => {
   }
 });
 
+// POST /api/operateurs : crée un opérateur après vérification des données.
 router.post("/", requireAdmin, async (req, res) => {
   const { values, error } = validateOperator(req.body);
   if (error) {
@@ -70,6 +74,7 @@ router.post("/", requireAdmin, async (req, res) => {
   }
 });
 
+// DELETE /api/operateurs/:id : supprime un opérateur si les règles le permettent.
 router.delete("/:id", requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) {

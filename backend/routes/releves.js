@@ -196,6 +196,90 @@ router.get("/variables/:id/releves.csv", async (req, res) => {
   }
 });
 
+// GET /api/automates/:automateId/releves.csv : exporte les variables choisies d’un automate.
+router.get("/automates/:automateId/releves.csv", async (req, res) => {
+  try {
+    const automateId = parseId(req.params.automateId);
+    if (!automateId) {
+      return res.status(400).json({ error: "Identifiant d’automate invalide" });
+    }
+    if (!(await canAccessAutomate(automateId, req.operator))) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
+
+    const period = parsePeriod(req.query);
+    if (period.error) {
+      return res.status(400).json({ error: period.error });
+    }
+    if (!period.from || !period.to) {
+      return res.status(400).json({
+        error: "Les paramètres from et to sont obligatoires pour l’export CSV",
+      });
+    }
+
+    const rawVariableIds = req.query.variableIds;
+    if (typeof rawVariableIds !== "string" || rawVariableIds.length === 0) {
+      return res.status(400).json({ error: "Sélectionnez au moins une variable à exporter" });
+    }
+    const variableIds = [...new Set(rawVariableIds.split(",").map(parseId))];
+    if (variableIds.some((id) => id === null)) {
+      return res.status(400).json({ error: "La liste des identifiants de variables est invalide" });
+    }
+
+    const placeholders = variableIds.map(() => "?").join(", ");
+    const variables = await pool.query(
+      `SELECT id_variable FROM variable
+       WHERE id_automate = ? AND id_variable IN (${placeholders})`,
+      [automateId, ...variableIds],
+    );
+    if (variables.length !== variableIds.length) {
+      return res.status(400).json({
+        error: "Une ou plusieurs variables sélectionnées ne correspondent pas à cet automate",
+      });
+    }
+
+    const conditions = [
+      `r.id_variable IN (${placeholders})`,
+      "r.horodatage >= ?",
+      "r.horodatage <= ?",
+    ];
+    const parameters = [...variableIds, period.from, period.to, MAX_EXPORT_ROWS + 1];
+    const readings = await pool.query(
+      `SELECT r.id_releve, r.id_variable, r.horodatage, r.valeur, r.qualite
+       FROM releve AS r
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY r.horodatage ASC, r.id_releve ASC
+       LIMIT ?`,
+      parameters,
+    );
+    if (readings.length > MAX_EXPORT_ROWS) {
+      return res.status(413).json({
+        error: `La période dépasse la limite de ${MAX_EXPORT_ROWS} relevés`,
+      });
+    }
+
+    const lines = [
+      "id_releve,id_variable,horodatage,valeur,qualite",
+      ...readings.map((reading) => [
+        reading.id_releve,
+        reading.id_variable,
+        reading.horodatage,
+        reading.valeur,
+        reading.qualite,
+      ].map(escapeCsv).join(",")),
+    ];
+
+    res
+      .status(200)
+      .set("Content-Type", "text/csv; charset=utf-8")
+      .set("Content-Disposition", `attachment; filename="automate-${automateId}-releves.csv"`)
+      .send(lines.join("\r\n"));
+  } catch (error) {
+    console.error("Échec de l’export des relevés de l’automate :", error);
+    res.status(500).json({ error: "Impossible d’exporter les relevés" });
+  }
+});
+
 // GET /api/variables/:id/releves : renvoie l’historique filtré et limité.
 router.get("/variables/:id/releves", async (req, res) => {
   try {

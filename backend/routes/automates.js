@@ -146,6 +146,7 @@ router.get("/:id", async (req, res) => {
   }
 });
 
+// GET /api/automates/:id/operators : liste les opérateurs autorisés sur un automate.
 router.get("/:id/operators", requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) {
@@ -174,6 +175,7 @@ router.get("/:id/operators", requireAdmin, async (req, res) => {
   }
 });
 
+// PUT /api/automates/:id/operators : remplace les accès partagés à un automate.
 router.put("/:id/operators", requireAdmin, async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) {

@@ -5,6 +5,7 @@ import {
   getAutomateStatus,
   getReadings,
   getVariables,
+  exportReadings,
   initializeOperatorContext,
   updateVariable,
 } from "./api.js";
@@ -26,8 +27,10 @@ const chartCanvas = document.querySelector("#readings-chart");
 const chartEmpty = document.querySelector("#chart-empty");
 const chartWrap = document.querySelector(".chart-wrap");
 const variableSelection = document.querySelector("#variable-selection");
-const historyDays = document.querySelector("#history-days");
-const historyDaysLabel = document.querySelector("#history-days-label");
+const historyFrom = document.querySelector("#history-from");
+const historyTo = document.querySelector("#history-to");
+const historyRangeMessage = document.querySelector("#history-range-message");
+const exportReadingsButton = document.querySelector("#export-readings");
 const readingsPaginationInfo = document.querySelector("#readings-pagination-info");
 const readingsPageLabel = document.querySelector("#readings-page-label");
 const readingsPrevious = document.querySelector("#readings-previous");
@@ -43,6 +46,8 @@ const state = {
   readingsPage: 1,
   selectedVariableIds: null,
   logsMarkup: null,
+  readingsRequestId: 0,
+  exportingReadings: false,
 };
 let statusPollInProgress = false;
 
@@ -134,12 +139,35 @@ function selectedVariables() {
   return state.variables.filter((variable) => state.selectedVariableIds?.has(String(variable.id_variable)));
 }
 
+function getHistoryPeriod() {
+  const from = historyFrom.value;
+  const to = historyTo.value;
+  if (!from || !to) {
+    return { error: "Sélectionnez une date de début et une date de fin." };
+  }
+
+  const start = new Date(`${from}T00:00:00`);
+  const end = new Date(`${to}T23:59:59.999`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return { error: "Les dates sélectionnées ne sont pas valides." };
+  }
+  if (start > end) {
+    return { error: "La date de début doit être antérieure ou égale à la date de fin." };
+  }
+  return { from: start.toISOString(), to: end.toISOString() };
+}
+
+function updateExportButton() {
+  const period = getHistoryPeriod();
+  exportReadingsButton.disabled = state.exportingReadings
+    || selectedVariables().length === 0
+    || Boolean(period.error);
+}
+
 function filteredReadings() {
   const selectedIds = new Set(selectedVariables().map((variable) => String(variable.id_variable)));
-  const cutoff = Date.now() - Number(historyDays.value) * 24 * 60 * 60 * 1000;
   return state.readings.filter((reading) => (
     selectedIds.has(String(reading.id_variable))
-    && new Date(reading.horodatage).getTime() >= cutoff
   ));
 }
 
@@ -159,6 +187,7 @@ function updateVariableFilters() {
       const selected = state.selectedVariableIds.has(id);
       return `<button class="btn btn-sm ${selected ? "btn-primary" : "btn-outline-secondary"} variable-selection-button" type="button" data-variable-id="${escapeHtml(id)}" aria-pressed="${selected}">${escapeHtml(variable.nom)}</button>`;
     }).join("");
+  updateExportButton();
 }
 
 function qualityBadge(quality) {
@@ -305,30 +334,97 @@ function renderChart() {
   });
 }
 
+async function refreshReadings() {
+  const period = getHistoryPeriod();
+  if (period.error) {
+    state.readingsRequestId += 1;
+    state.readings = [];
+    historyRangeMessage.textContent = period.error;
+    updateExportButton();
+    renderReadings();
+    renderChart();
+    return;
+  }
+
+  const requestId = ++state.readingsRequestId;
+  historyRangeMessage.textContent = "Chargement des relevés pour la période sélectionnée…";
+  updateExportButton();
+  state.readings = [];
+  state.readingsPage = 1;
+  renderReadings();
+  renderChart();
+  const readingsByVariable = await Promise.all(state.variables.map(async (variable) => ({
+    readings: await getReadings(variable.id_variable, period.from, period.to),
+  })));
+  if (requestId !== state.readingsRequestId) {
+    return;
+  }
+  state.readings = readingsByVariable.flatMap(({ readings }) => readings)
+    .sort((left, right) => new Date(right.horodatage) - new Date(left.horodatage));
+  state.readingsPage = 1;
+  historyRangeMessage.textContent = "La date de fin est incluse dans la période et dans l’export.";
+  updateExportButton();
+  renderReadings();
+  renderChart();
+}
+
 async function refreshData() {
   state.variables = await getVariables(automateId);
   updateVariableFilters();
   renderVariables();
-
-  const end = new Date();
-  const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const from = start.toISOString();
-  const to = end.toISOString();
-  const readingsByVariable = await Promise.all(state.variables.map(async (variable) => ({
-    readings: await getReadings(variable.id_variable, from, to),
-  })));
-  state.readings = readingsByVariable.flatMap(({ readings }) => readings)
-    .sort((left, right) => new Date(right.horodatage) - new Date(left.horodatage));
-  state.readingsPage = 1;
-  renderReadings();
-  renderChart();
-
+  await refreshReadings();
   description.textContent = `${state.automate.adresse_ip}:${state.automate.port} · ${state.automate.protocole} · ${state.variables.length} variable${state.variables.length > 1 ? "s" : ""}`;
 }
 
-function updateHistoryDaysLabel() {
-  const days = Number(historyDays.value);
-  historyDaysLabel.value = `${days} dernier${days > 1 ? "s" : ""} jour${days > 1 ? "s" : ""}`;
+function initializeHistoryPeriod() {
+  const end = new Date();
+  const start = new Date(end);
+  start.setDate(start.getDate() - 29);
+  const toInputValue = (date) => [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+  historyFrom.value = toInputValue(start);
+  historyTo.value = toInputValue(end);
+  updateExportButton();
+}
+
+async function exportSelectedReadings() {
+  const variables = selectedVariables();
+  const period = getHistoryPeriod();
+  if (variables.length === 0 || period.error) {
+    updateExportButton();
+    return;
+  }
+
+  state.exportingReadings = true;
+  exportReadingsButton.textContent = "Préparation du CSV…";
+  updateExportButton();
+  hideMessage();
+  try {
+    const file = await exportReadings(
+      automateId,
+      variables.map((variable) => variable.id_variable),
+      period.from,
+      period.to,
+    );
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `automate-${automateId}-releves.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showMessage("L’export CSV a été téléchargé.", "success");
+  } catch (error) {
+    showMessage(error.message);
+  } finally {
+    state.exportingReadings = false;
+    exportReadingsButton.textContent = "Exporter la sélection en CSV";
+    updateExportButton();
+  }
 }
 
 function resetVariableForm() {
@@ -432,12 +528,17 @@ variableSelection.addEventListener("click", (event) => {
   renderReadings();
   renderChart();
 });
-historyDays.addEventListener("input", () => {
-  updateHistoryDaysLabel();
-  state.readingsPage = 1;
-  renderReadings();
-  renderChart();
-});
+async function applyHistoryPeriod() {
+  try {
+    await refreshReadings();
+  } catch (error) {
+    historyRangeMessage.textContent = "Impossible de charger les relevés pour cette période.";
+    showMessage(error.message);
+  }
+}
+historyFrom.addEventListener("change", applyHistoryPeriod);
+historyTo.addEventListener("change", applyHistoryPeriod);
+exportReadingsButton.addEventListener("click", exportSelectedReadings);
 readingsPrevious.addEventListener("click", () => {
   state.readingsPage -= 1;
   renderReadings();
@@ -485,7 +586,7 @@ variablesBody.addEventListener("click", async (event) => {
   }
 });
 
-updateHistoryDaysLabel();
+initializeHistoryPeriod();
 initializeOperatorContext()
   .then(loadPage)
   .catch((error) => showMessage(error.message));
