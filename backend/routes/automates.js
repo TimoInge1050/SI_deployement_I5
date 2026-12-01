@@ -3,10 +3,12 @@
 const { isIP } = require("node:net");
 const express = require("express");
 const pool = require("../db");
+const { requireAdmin } = require("../services/operator-access");
 const {
   getAutomateConnectionStatus,
   getAutomateStatus,
 } = require("../services/automate-monitor");
+const { canAccessAutomate, isAdmin } = require("../services/operator-access");
 
 const router = express.Router();
 const columns = {
@@ -18,7 +20,8 @@ const columns = {
   actif: "actif",
 };
 const selectFields = `
-  id_automate, nom, adresse_ip, port, protocole, unit_id, actif
+  a.id_automate, a.id_operateur_createur, a.nom, a.adresse_ip,
+  a.port, a.protocole, a.unit_id, a.actif
 `;
 // Convertit un identifiant d’URL en entier positif, sinon retourne null.
 function parseId(value) {
@@ -92,13 +95,19 @@ function validateBody(body, partial = false) {
 }
 
 // GET /api/automates : renvoie la liste des automates.
-router.get("/", async (_req, res) => {
+router.get("/", async (req, res) => {
   try {
     const automates = await pool.query(`
       SELECT ${selectFields}
-      FROM automate
-      ORDER BY id_automate
-    `);
+      FROM automate AS a
+      WHERE (? = TRUE OR a.id_operateur_createur = ?
+        OR EXISTS (
+          SELECT 1 FROM automate_operateur AS ao
+          WHERE ao.id_automate = a.id_automate
+            AND ao.id_operateur = ?
+        ))
+      ORDER BY a.id_automate
+    `, [isAdmin(req.operator), req.operator.id_operateur, req.operator.id_operateur]);
     res.json(automates.map((automate) => ({
       ...automate,
       ...getAutomateConnectionStatus(automate.id_automate, Number(automate.actif) === 1),
@@ -117,8 +126,11 @@ router.get("/:id", async (req, res) => {
   }
 
   try {
+    if (!(await canAccessAutomate(id, req.operator))) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
     const automates = await pool.query(
-      `SELECT ${selectFields} FROM automate WHERE id_automate = ?`,
+      `SELECT ${selectFields} FROM automate AS a WHERE a.id_automate = ?`,
       [id],
     );
     if (automates.length === 0) {
@@ -134,6 +146,99 @@ router.get("/:id", async (req, res) => {
   }
 });
 
+router.get("/:id/operators", requireAdmin, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) {
+    return res.status(400).json({ error: "Identifiant d’automate invalide" });
+  }
+  try {
+    const automates = await pool.query(
+      "SELECT id_operateur_createur FROM automate WHERE id_automate = ?",
+      [id],
+    );
+    if (automates.length === 0) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
+    const shares = await pool.query(
+      "SELECT id_operateur FROM automate_operateur WHERE id_automate = ? ORDER BY id_operateur",
+      [id],
+    );
+    const operatorIds = new Set(shares.map((share) => Number(share.id_operateur)));
+    if (automates[0].id_operateur_createur !== null) {
+      operatorIds.add(Number(automates[0].id_operateur_createur));
+    }
+    res.json({ operatorIds: [...operatorIds] });
+  } catch (error) {
+    console.error("Échec du chargement des opérateurs associés à l’automate :", error);
+    res.status(500).json({ error: "Impossible de charger les accès de l’automate" });
+  }
+});
+
+router.put("/:id/operators", requireAdmin, async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) {
+    return res.status(400).json({ error: "Identifiant d’automate invalide" });
+  }
+  const { operatorIds } = req.body ?? {};
+  if (!Array.isArray(operatorIds) || operatorIds.some(
+    (operatorId) => !Number.isSafeInteger(operatorId) || operatorId < 1,
+  )) {
+    return res.status(400).json({ error: "operatorIds doit être une liste d’identifiants positifs" });
+  }
+
+  try {
+    const automates = await pool.query(
+      "SELECT id_operateur_createur FROM automate WHERE id_automate = ?",
+      [id],
+    );
+    if (automates.length === 0) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
+
+    const uniqueIds = [...new Set(operatorIds)];
+    const ownerId = automates[0].id_operateur_createur === null
+      ? null
+      : Number(automates[0].id_operateur_createur);
+    if (ownerId !== null && !uniqueIds.includes(ownerId)) {
+      uniqueIds.push(ownerId);
+    }
+    if (uniqueIds.length > 0) {
+      const placeholders = uniqueIds.map(() => "?").join(", ");
+      const existingOperators = await pool.query(
+        `SELECT id_operateur FROM operateur WHERE id_operateur IN (${placeholders})`,
+        uniqueIds,
+      );
+      if (existingOperators.length !== uniqueIds.length) {
+        return res.status(400).json({ error: "Un ou plusieurs opérateurs sont introuvables" });
+      }
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      await connection.query("DELETE FROM automate_operateur WHERE id_automate = ?", [id]);
+      for (const operatorId of uniqueIds) {
+        if (operatorId !== ownerId) {
+          await connection.query(
+            "INSERT INTO automate_operateur (id_automate, id_operateur) VALUES (?, ?)",
+            [id, operatorId],
+          );
+        }
+      }
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+    res.json({ id_automate: id, operatorIds: uniqueIds });
+  } catch (error) {
+    console.error("Échec de la mise à jour des accès de l’automate :", error);
+    res.status(500).json({ error: "Impossible de modifier les accès de l’automate" });
+  }
+});
+
 // GET /api/automates/:id/status : renvoie l’état de connexion et les journaux récents.
 router.get("/:id/status", async (req, res) => {
   const id = parseId(req.params.id);
@@ -142,6 +247,9 @@ router.get("/:id/status", async (req, res) => {
   }
 
   try {
+    if (!(await canAccessAutomate(id, req.operator))) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
     const automates = await pool.query(
       `SELECT id_automate, actif FROM automate WHERE id_automate = ?`,
       [id],
@@ -168,9 +276,11 @@ router.post("/", async (req, res) => {
 
   try {
     const result = await pool.query(
-      `INSERT INTO automate (nom, adresse_ip, port, protocole, unit_id, actif)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO automate
+         (id_operateur_createur, nom, adresse_ip, port, protocole, unit_id, actif)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
+        req.operator.id_operateur,
         values.nom,
         values.adresse_ip,
         values.port ?? 502,
@@ -180,7 +290,7 @@ router.post("/", async (req, res) => {
       ],
     );
     const automates = await pool.query(
-      `SELECT ${selectFields} FROM automate WHERE id_automate = ?`,
+      `SELECT ${selectFields} FROM automate AS a WHERE a.id_automate = ?`,
       [result.insertId],
     );
     res.status(201).json(automates[0]);
@@ -203,6 +313,9 @@ router.patch("/:id", async (req, res) => {
   }
 
   try {
+    if (!(await canAccessAutomate(id, req.operator))) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
     const existing = await pool.query(
       "SELECT id_automate FROM automate WHERE id_automate = ?",
       [id],
@@ -218,7 +331,7 @@ router.patch("/:id", async (req, res) => {
       [...fields.map((field) => values[field]), id],
     );
     const automates = await pool.query(
-      `SELECT ${selectFields} FROM automate WHERE id_automate = ?`,
+      `SELECT ${selectFields} FROM automate AS a WHERE a.id_automate = ?`,
       [id],
     );
     res.json(automates[0]);

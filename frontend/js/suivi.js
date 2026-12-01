@@ -5,6 +5,7 @@ import {
   getAutomateStatus,
   getReadings,
   getVariables,
+  initializeOperatorContext,
   updateVariable,
 } from "./api.js";
 
@@ -485,5 +486,7 @@ variablesBody.addEventListener("click", async (event) => {
 });
 
 updateHistoryDaysLabel();
-loadPage();
+initializeOperatorContext()
+  .then(loadPage)
+  .catch((error) => showMessage(error.message));
 setInterval(refreshAutomateStatus, 3000);

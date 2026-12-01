@@ -18,7 +18,13 @@
         <span class="brand-mark">SP</span>
         <span>Suivi <strong>Process</strong></span>
       </a>
-      <a class="btn btn-outline-primary btn-sm" href="./index.html">← Toutes les API</a>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <a id="operator-admin-link" class="btn btn-outline-primary btn-sm" href="./operateurs.html" hidden>Gestion opérateurs</a>
+        <label for="current-operator" class="visually-hidden">Opérateur courant</label>
+        <select id="current-operator" class="form-select form-select-sm" aria-label="Opérateur courant"></select>
+        <span id="current-operator-role" class="badge text-bg-light border"></span>
+        <a class="btn btn-outline-primary btn-sm" href="./index.html">← Toutes les API</a>
+      </div>
     </div>
   </header>
 

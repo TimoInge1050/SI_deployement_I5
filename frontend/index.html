@@ -18,9 +18,17 @@
         <span class="brand-mark">SP</span>
         <span>Suivi <strong>Process</strong></span>
       </a>
-      <span class="navbar-text d-flex align-items-center gap-2 small">
-        <span class="status-dot"></span> Etat du backend : <span id="backend-status">Inconnu</span>
-      </span>
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <a id="operator-admin-link" class="btn btn-outline-primary btn-sm" href="./operateurs.html" hidden>Gestion opérateurs</a>
+        <div class="d-flex align-items-center gap-2 small">
+          <label for="current-operator" class="text-secondary">Opérateur</label>
+          <select id="current-operator" class="form-select form-select-sm" aria-label="Opérateur courant"></select>
+          <span id="current-operator-role" class="badge text-bg-light border"></span>
+        </div>
+        <span class="navbar-text d-flex align-items-center gap-2 small">
+          <span class="status-dot"></span> Backend : <span id="backend-status">Inconnu</span>
+        </span>
+      </div>
     </div>
   </header>
 

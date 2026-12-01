@@ -6,10 +6,14 @@ const path = require("node:path");
 const automatesRoutes = require("./routes/automates");
 const variablesRoutes = require("./routes/variables");
 const relevesRoutes = require("./routes/releves");
+const operatorsRoutes = require("./routes/operateur_routes");
+const { operatorContext } = require("./services/operator-access");
 const { startCollector } = require("./services/collector");
 
 const app = express();
 app.use(express.json());
+app.use("/api", operatorContext);
+app.use("/api/operateurs", operatorsRoutes);
 app.use("/api/automates", automatesRoutes);
 app.use("/api", variablesRoutes);
 app.use("/api", relevesRoutes);

@@ -1,6 +1,7 @@
 // Fichier développé avec l’assistance d’une IA ; le code doit être relu et validé par l’équipe.
 const express = require("express");
 const pool = require("../db");
+const { canAccessAutomate } = require("../services/operator-access");
 
 const router = express.Router();
 const columns = {
@@ -128,6 +129,9 @@ router.get("/automates/:automateId/variables", async (req, res) => {
     if (automates.length === 0) {
       return res.status(404).json({ error: "Automate introuvable" });
     }
+    if (!(await canAccessAutomate(automateId, req.operator))) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
 
     const variables = await pool.query(
       `SELECT ${selectFields} FROM variable
@@ -159,6 +163,9 @@ router.post("/automates/:automateId/variables", async (req, res) => {
       [automateId],
     );
     if (automates.length === 0) {
+      return res.status(404).json({ error: "Automate introuvable" });
+    }
+    if (!(await canAccessAutomate(automateId, req.operator))) {
       return res.status(404).json({ error: "Automate introuvable" });
     }
 
@@ -196,10 +203,15 @@ router.get("/variables/:id", async (req, res) => {
 
   try {
     const variables = await pool.query(
-      `SELECT ${selectFields} FROM variable WHERE id_variable = ?`,
+      `SELECT v.id_variable, v.id_automate, v.nom, v.adresse_variable,
+              v.type_donnee, v.unite, v.frequence_acquisition, v.actif
+       FROM variable AS v WHERE v.id_variable = ?`,
       [id],
     );
     if (variables.length === 0) {
+      return res.status(404).json({ error: "Variable introuvable" });
+    }
+    if (!(await canAccessAutomate(variables[0].id_automate, req.operator))) {
       return res.status(404).json({ error: "Variable introuvable" });
     }
     res.json(variables[0]);
@@ -223,10 +235,14 @@ router.patch("/variables/:id", async (req, res) => {
 
   try {
     const existing = await pool.query(
-      "SELECT id_variable FROM variable WHERE id_variable = ?",
+      `SELECT v.id_variable, v.id_automate
+       FROM variable AS v WHERE v.id_variable = ?`,
       [id],
     );
     if (existing.length === 0) {
+      return res.status(404).json({ error: "Variable introuvable" });
+    }
+    if (!(await canAccessAutomate(existing[0].id_automate, req.operator))) {
       return res.status(404).json({ error: "Variable introuvable" });
     }
 
@@ -255,13 +271,15 @@ router.delete("/variables/:id", async (req, res) => {
   }
 
   try {
-    const result = await pool.query(
-      "DELETE FROM variable WHERE id_variable = ?",
+    const variables = await pool.query(
+      "SELECT id_automate FROM variable WHERE id_variable = ?",
       [id],
     );
-    if (result.affectedRows === 0) {
+    if (variables.length === 0
+      || !(await canAccessAutomate(variables[0].id_automate, req.operator))) {
       return res.status(404).json({ error: "Variable introuvable" });
     }
+    await pool.query("DELETE FROM variable WHERE id_variable = ?", [id]);
     res.status(204).end();
   } catch (error) {
     console.error("Échec de la suppression de la variable :", error);

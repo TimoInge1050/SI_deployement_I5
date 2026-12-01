@@ -1,4 +1,11 @@
-import { createAutomate, createVariable, getAutomates, getVariables, getBackendStatus } from "./api.js";
+import {
+  createAutomate,
+  createVariable,
+  getAutomates,
+  getVariables,
+  getBackendStatus,
+  initializeOperatorContext,
+} from "./api.js";
 
 const automatesList = document.querySelector("#automates-list");
 const message = document.querySelector("#page-message");
@@ -256,7 +263,9 @@ document.querySelector("#add-variable-row").addEventListener("click", addVariabl
 automateForm.addEventListener("submit", submitAutomateForm);
 automateDialog.addEventListener("close", resetAutomateForm);
 
-loadAutomates();
+initializeOperatorContext()
+  .then(loadAutomates)
+  .catch(showError);
 
 // Actualisation du statut backend toutes les 5 secondes
 setInterval(refreshbackendStatus, 5000);

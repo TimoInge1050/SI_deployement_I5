@@ -38,5 +38,40 @@ son résultat et les lectures de variables. Les 100 derniers événements par
 automate sont conservés en mémoire et sont réinitialisés au redémarrage du
 backend.
 
+Chaque API est liée à son opérateur créateur et peut être partagée avec plusieurs
+opérateurs. L’accueil et la fiche d’un automate sont filtrés selon l’opérateur
+sélectionné dans l’en-tête. Un Admin voit toutes les API et peut gérer les
+opérateurs et les partages depuis « Gestion opérateurs ». La sélection d’un
+opérateur est un mécanisme de démonstration pédagogique, sans authentification :
+elle ne doit pas être utilisée comme contrôle d’accès en production.
+
+Le schéma opérateur et les tables de partage sont créés par
+`database/init/002_operator_access.sql` après le schéma principal. Ce script
+crée un premier compte Admin de TP. Docker exécute
+les scripts d’initialisation uniquement lors de la création d’un volume MariaDB
+neuf ; pour une base existante, appliquer cette migration une fois sur la base
+`suivi_process` avant de redémarrer le backend.
+
 L’interface s’appuie principalement sur Bootstrap 5.3.3 chargé depuis jsDelivr ;
 `frontend/css/style.css` ne contient que les ajustements visuels propres au site.
+
+## Lancement avec Docker
+
+Docker Compose démarre MariaDB et l’application (backend Express et frontend)
+dans deux conteneurs. Docker télécharge les images de base à la première
+utilisation et construit l’image de l’application.
+
+1. Copiez `.env.example` vers `.env`, puis remplacez les mots de passe d’exemple.
+2. À la racine du projet, lancez `docker compose up --build -d`.
+3. Ouvrez `http://localhost:3000` (ou le port défini par `APP_PORT`).
+
+Les scripts SQL sont appliqués automatiquement uniquement à la création d’un
+volume MariaDB neuf. Pour une base existante, appliquez la migration opérateur
+indiquée ci-dessus une fois avec :
+
+```sh
+docker compose exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -u "$MARIADB_USER" "$MARIADB_DATABASE"' < database/init/002_operator_access.sql
+```
+
+`docker compose down` arrête les conteneurs sans supprimer les données ;
+évitez `docker compose down -v` si vous souhaitez conserver la base.

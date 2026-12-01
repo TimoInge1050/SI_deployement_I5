@@ -1,6 +1,7 @@
 // Fichier développé avec l’assistance d’une IA ; le code doit être relu et validé par l’équipe.
 const express = require("express");
 const pool = require("../db");
+const { canAccessAutomate } = require("../services/operator-access");
 
 const router = express.Router();
 const MAX_HISTORY_ROWS = 1000;
@@ -68,12 +69,12 @@ function parseLimit(value, defaultValue, maximum) {
 }
 
 // Vérifie que la variable existe avant de consulter ses relevés.
-async function variableExists(id) {
+async function getAccessibleVariable(id, operator) {
   const rows = await pool.query(
-    "SELECT id_variable FROM variable WHERE id_variable = ?",
+    "SELECT id_variable, id_automate FROM variable WHERE id_variable = ?",
     [id],
   );
-  return rows.length > 0;
+  return rows.length > 0 && await canAccessAutomate(rows[0].id_automate, operator);
 }
 
 // Récupère les relevés d’une variable pour une période et une limite données.
@@ -118,7 +119,7 @@ async function validateVariableRequest(req, res) {
     res.status(400).json({ error: "Identifiant de variable invalide" });
     return null;
   }
-  if (!(await variableExists(id))) {
+  if (!(await getAccessibleVariable(id, req.operator))) {
     res.status(404).json({ error: "Variable introuvable" });
     return null;
   }

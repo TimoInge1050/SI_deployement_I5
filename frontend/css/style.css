@@ -22,6 +22,11 @@ h3,
   min-height: 68px;
 }
 
+#current-operator {
+  min-width: 10rem;
+  max-width: 16rem;
+}
+
 .navbar-brand {
   color: #23324c;
   letter-spacing: -.4px;

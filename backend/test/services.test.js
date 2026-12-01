@@ -1,6 +1,23 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { isAdmin, operatorCanAccessAutomate } = require("../services/operator-access");
 const { addLog, getAutomateStatus, recordConnection } = require("../services/automate-monitor");
+
+test("operator access is limited to owned or explicitly shared automates", () => {
+  const operator = { id_operateur: 4, admin: false };
+  assert.equal(operatorCanAccessAutomate(operator, { id_operateur_createur: 4 }), true);
+  assert.equal(operatorCanAccessAutomate(operator, { id_operateur_createur: 2, shared: 1 }), true);
+  assert.equal(operatorCanAccessAutomate(operator, { id_operateur_createur: 2, shared: 0 }), false);
+});
+
+test("administrators can access every automate", () => {
+  assert.equal(isAdmin({ admin: 1 }), true);
+  assert.equal(operatorCanAccessAutomate(
+    { id_operateur: 1, admin: true },
+    { id_operateur_createur: null },
+  ), true);
+  assert.equal(isAdmin({ admin: 0 }), false);
+});
 
 test("tracks connection state independently from a bounded log", () => {
   const automateId = 987654;
